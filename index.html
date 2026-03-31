@@ -1,0 +1,104 @@
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<div id="end-screen">
+    <h2>Task Complete!</h2>
+    <p id="status-message">Submitting data...</p>
+    <div style="width: 80%; max-width: 600px; margin: 20px auto;">
+        <canvas id="rtHistogram"></canvas>
+    </div>
+</div>
+
+<script>
+    // ... (Keep existing variables and startTask/nextTrial functions) ...
+
+    async function submitAllData() {
+        taskScreen.style.display = 'none';
+        endScreen.style.display = 'flex';
+        const statusText = document.getElementById('status-message');
+
+        try {
+            // 1. Send current session data
+            for (let trial of trials) {
+                await fetch(WEB_APP_URL, {
+                    method: "POST",
+                    mode: "no-cors",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(trial)
+                });
+            }
+            
+            statusText.innerText = "Data saved. Fetching historical results...";
+
+            // 2. Calculate User Average
+            const userAvg = trials.reduce((a, b) => a + b.Reaction_Time, 0) / trials.length;
+
+            // 3. GET historical data
+            const response = await fetch(WEB_APP_URL);
+            const historicalRTs = await response.json();
+
+            statusText.innerText = `Your average: ${userAvg.toFixed(2)}ms. Comparison loaded below:`;
+            
+            // 4. Plot the histogram
+            renderChart(historicalRTs, userAvg);
+
+        } catch (error) {
+            console.error("Error:", error);
+            statusText.innerText = "Connection error. Could not load comparison chart.";
+        }
+    }
+
+    function renderChart(allData, userAvg) {
+        const ctx = document.getElementById('rtHistogram').getContext('2d');
+        
+        // Setup for a vertical line (the user's average)
+        const userLineAnnotation = {
+            id: 'userLine',
+            beforeDraw: (chart) => {
+                const {ctx, chartArea: {top, bottom, left, right}, scales: {x}} = chart;
+                const xPos = x.getPixelForValue(userAvg);
+                
+                ctx.save();
+                ctx.strokeStyle = 'red';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.moveTo(xPos, top);
+                ctx.lineTo(xPos, bottom);
+                ctx.stroke();
+                
+                // Add "You" label
+                ctx.fillStyle = 'red';
+                ctx.textAlign = 'center';
+                ctx.fillText('YOU', xPos, top - 10);
+                ctx.restore();
+            }
+        };
+
+        new Chart(ctx, {
+            type: 'bar',
+            data: {
+                datasets: [{
+                    label: 'Historical Reaction Times (ms)',
+                    data: allData,
+                    backgroundColor: 'rgba(0, 123, 255, 0.5)',
+                }]
+            },
+            options: {
+                scales: {
+                    x: {
+                        type: 'linear',
+                        offset: false,
+                        grid: { offset: false },
+                        ticks: { stepSize: 50 },
+                        title: { display: true, text: 'Reaction Time (ms)' }
+                    },
+                    y: { title: { display: true, text: 'Frequency' } }
+                },
+                plugins: {
+                    tooltip: { enabled: true }
+                }
+            },
+            plugins: [userLineAnnotation]
+        });
+    }
+</script>
